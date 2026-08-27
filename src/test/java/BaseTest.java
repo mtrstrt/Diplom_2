@@ -1,3 +1,4 @@
+import io.qameta.allure.Step;
 import org.junit.After;
 import org.junit.Before;
 
@@ -9,34 +10,34 @@ public abstract class BaseTest {
     protected StellarBurgersClient client;
     protected List<String> createdUserTokens = new ArrayList<>();
 
-    protected static final String TEST_EMAIL = "ninja@yandex.ru";
-    protected static final String TEST_PASSWORD = "1234356";
-    protected static final String TEST_NAME = "Saske";
-
     @Before
     public void setUp() {
         client = new StellarBurgersClient();
-        // Убираем AllureRestAssured, так как он вызывает ошибки
-        // RestAssured.filters(new AllureRestAssured());
     }
 
     @After
     public void tearDown() {
+        deleteCreatedUsers();
+    }
+
+    @Step("Удаление созданных в тесте пользователей")
+    protected void deleteCreatedUsers() {
         for (String token : createdUserTokens) {
             try {
                 client.deleteUser(token);
-            } catch (Exception e) {
-                System.out.println("Failed to delete user: " + e.getMessage());
+            } catch (Exception ignored) {
             }
         }
         createdUserTokens.clear();
     }
 
+    @Step("Генерация уникального email")
     protected String generateUniqueEmail() {
         String uniqueId = UUID.randomUUID().toString().substring(0, 8);
         return "user_" + uniqueId + "_" + System.currentTimeMillis() + "@test.ru";
     }
 
+    @Step("Создание объекта уникального пользователя")
     protected User createUniqueUser() {
         return User.builder()
                 .email(generateUniqueEmail())
@@ -45,11 +46,10 @@ public abstract class BaseTest {
                 .build();
     }
 
-    protected User createFixedUser() {
-        return User.builder()
-                .email(TEST_EMAIL)
-                .password(TEST_PASSWORD)
-                .name(TEST_NAME)
-                .build();
+    @Step("Сохранение токена пользователя для удаления после теста")
+    protected void saveTokenForCleanup(String token) {
+        if (token != null) {
+            createdUserTokens.add(token);
+        }
     }
 }

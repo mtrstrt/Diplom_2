@@ -1,17 +1,23 @@
 import io.qameta.allure.Description;
 import io.qameta.allure.Feature;
+import io.qameta.allure.Step;
 import io.qameta.allure.Story;
+import io.restassured.response.Response;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
-import static org.junit.Assert.assertTrue;
+import static org.apache.http.HttpStatus.SC_BAD_REQUEST;
+import static org.apache.http.HttpStatus.SC_INTERNAL_SERVER_ERROR;
+import static org.apache.http.HttpStatus.SC_OK;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.notNullValue;
 
 @Feature("Создание заказа")
 public class OrderCreateTest extends BaseTest {
-    private List<String> availableIngredients;
     private String validIngredientHash;
     private String secondValidIngredientHash;
     private String authToken;
@@ -19,30 +25,8 @@ public class OrderCreateTest extends BaseTest {
     @Before
     public void setUp() {
         super.setUp();
-        getIngredients();
-        ensureUserExists();
-    }
-
-    private void getIngredients() {
-        var response = client.getIngredients();
-        response.then().statusCode(200);
-
-        availableIngredients = response.jsonPath().getList("data._id");
-        if (availableIngredients != null && availableIngredients.size() >= 2) {
-            validIngredientHash = availableIngredients.get(0);
-            secondValidIngredientHash = availableIngredients.get(1);
-        }
-    }
-
-    private void ensureUserExists() {
-        User user = createUniqueUser();
-        var registerResponse = client.createUser(user);
-        if (registerResponse.statusCode() == 200) {
-            authToken = registerResponse.jsonPath().getString("accessToken");
-            if (authToken != null) {
-                createdUserTokens.add(authToken);
-            }
-        }
+        loadIngredients();
+        registerUserAndSaveToken();
     }
 
     @Test
@@ -53,30 +37,29 @@ public class OrderCreateTest extends BaseTest {
                 .ingredients(Arrays.asList(validIngredientHash, secondValidIngredientHash))
                 .build();
 
-        var response = client.createOrder(order, authToken);
-
-        System.out.println("Order with auth response: " + response.getBody().asString());
-
-        assertTrue("Статус-код должен быть 200", response.statusCode() == 200);
-        assertTrue("success должен быть true", response.jsonPath().getBoolean("success"));
-        assertTrue("name не должен быть пустым", response.jsonPath().getString("name") != null);
-        assertTrue("order.number не должен быть пустым", response.jsonPath().getString("order.number") != null);
+        client.createOrder(order, authToken)
+                .then()
+                .statusCode(SC_OK)
+                .body("success", equalTo(true))
+                .body("name", notNullValue())
+                .body("order.number", notNullValue());
     }
 
     @Test
     @Story("Создание заказа без авторизации")
-    @Description("Проверка создания заказа без авторизации")
+    @Description("Проверка создания заказа без авторизации. По документации ручка требует "
+            + "авторизации, однако стенд возвращает 200 и создаёт заказ. Тест фиксирует "
+            + "фактическое поведение, расхождение с документацией вынесено в баг-репорт")
     public void createOrderWithoutAuthTest() {
         Order order = Order.builder()
                 .ingredients(Arrays.asList(validIngredientHash, secondValidIngredientHash))
                 .build();
 
-        var response = client.createOrder(order, null);
-
-        System.out.println("Order without auth response: " + response.getBody().asString());
-
-        assertTrue("Статус-код должен быть 200 или 401",
-                response.statusCode() == 200 || response.statusCode() == 401);
+        client.createOrder(order, null)
+                .then()
+                .statusCode(SC_OK)
+                .body("success", equalTo(true))
+                .body("order.number", notNullValue());
     }
 
     @Test
@@ -84,14 +67,14 @@ public class OrderCreateTest extends BaseTest {
     @Description("Проверка ошибки при создании заказа без ингредиентов")
     public void createOrderWithoutIngredientsTest() {
         Order order = Order.builder()
-                .ingredients(Arrays.asList())
+                .ingredients(Collections.emptyList())
                 .build();
 
-        var response = client.createOrder(order, authToken);
-
-        System.out.println("Order without ingredients response: " + response.getBody().asString());
-
-        assertTrue("Статус-код должен быть 400", response.statusCode() == 400);
+        client.createOrder(order, authToken)
+                .then()
+                .statusCode(SC_BAD_REQUEST)
+                .body("success", equalTo(false))
+                .body("message", equalTo("Ingredient ids must be provided"));
     }
 
     @Test
@@ -99,13 +82,31 @@ public class OrderCreateTest extends BaseTest {
     @Description("Проверка ошибки при создании заказа с неверным хешем ингредиентов")
     public void createOrderWithInvalidIngredientHashTest() {
         Order order = Order.builder()
-                .ingredients(Arrays.asList("invalid_hash_12345"))
+                .ingredients(Collections.singletonList("invalid_hash_12345"))
                 .build();
 
-        var response = client.createOrder(order, authToken);
+        client.createOrder(order, authToken)
+                .then()
+                .statusCode(SC_INTERNAL_SERVER_ERROR);
+    }
 
-        System.out.println("Order with invalid hash response: " + response.getBody().asString());
+    @Step("Получение хешей ингредиентов из справочника")
+    private void loadIngredients() {
+        Response response = client.getIngredients();
+        response.then().statusCode(SC_OK);
 
-        assertTrue("Статус-код должен быть 500", response.statusCode() == 500);
+        List<String> availableIngredients = response.jsonPath().getList("data._id");
+        validIngredientHash = availableIngredients.get(0);
+        secondValidIngredientHash = availableIngredients.get(1);
+    }
+
+    @Step("Регистрация пользователя и получение токена")
+    private void registerUserAndSaveToken() {
+        User user = createUniqueUser();
+        Response response = client.createUser(user);
+        response.then().statusCode(SC_OK);
+
+        authToken = response.jsonPath().getString("accessToken");
+        saveTokenForCleanup(authToken);
     }
 }

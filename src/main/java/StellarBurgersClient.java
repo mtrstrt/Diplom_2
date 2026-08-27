@@ -1,4 +1,8 @@
+import io.qameta.allure.Step;
+import io.qameta.allure.restassured.AllureRestAssured;
+import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 
 import static io.restassured.RestAssured.given;
 
@@ -10,25 +14,32 @@ public class StellarBurgersClient {
     private static final String INGREDIENTS_ENDPOINT = "/api/ingredients";
     private static final String USER_ENDPOINT = "/api/auth/user";
 
+    private RequestSpecification baseSpec() {
+        return given()
+                .filter(new AllureRestAssured())
+                .baseUri(BASE_URL)
+                .contentType(ContentType.JSON);
+    }
+
+    @Step("Создание пользователя: {user.email}")
     public Response createUser(User user) {
-        return given()
-                .header("Content-Type", "application/json")
+        return baseSpec()
                 .body(user)
                 .when()
-                .post(BASE_URL + REGISTER_ENDPOINT);
+                .post(REGISTER_ENDPOINT);
     }
 
+    @Step("Логин пользователя: {user.email}")
     public Response loginUser(User user) {
-        return given()
-                .header("Content-Type", "application/json")
+        return baseSpec()
                 .body(user)
                 .when()
-                .post(BASE_URL + LOGIN_ENDPOINT);
+                .post(LOGIN_ENDPOINT);
     }
 
+    @Step("Создание заказа")
     public Response createOrder(Order order, String token) {
-        var request = given()
-                .header("Content-Type", "application/json");
+        RequestSpecification request = baseSpec();
 
         if (token != null && !token.isEmpty()) {
             request.header("Authorization", token);
@@ -37,21 +48,21 @@ public class StellarBurgersClient {
         return request
                 .body(order)
                 .when()
-                .post(BASE_URL + ORDERS_ENDPOINT);
+                .post(ORDERS_ENDPOINT);
     }
 
+    @Step("Получение списка ингредиентов")
     public Response getIngredients() {
-        return given()
-                .header("Content-Type", "application/json")
+        return baseSpec()
                 .when()
-                .get(BASE_URL + INGREDIENTS_ENDPOINT);
+                .get(INGREDIENTS_ENDPOINT);
     }
 
+    @Step("Удаление пользователя")
     public Response deleteUser(String token) {
-        return given()
-                .header("Content-Type", "application/json")
+        return baseSpec()
                 .header("Authorization", token)
                 .when()
-                .delete(BASE_URL + USER_ENDPOINT);
+                .delete(USER_ENDPOINT);
     }
 }

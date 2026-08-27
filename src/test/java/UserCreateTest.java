@@ -1,8 +1,12 @@
 import io.qameta.allure.Description;
 import io.qameta.allure.Feature;
+import io.qameta.allure.Step;
 import io.qameta.allure.Story;
+import io.restassured.response.Response;
 import org.junit.Test;
 
+import static org.apache.http.HttpStatus.SC_FORBIDDEN;
+import static org.apache.http.HttpStatus.SC_OK;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
 
@@ -15,25 +19,31 @@ public class UserCreateTest extends BaseTest {
     public void createUniqueUserTest() {
         User user = createUniqueUser();
 
-        System.out.println("Attempting to create user with email: " + user.getEmail());
-
-        var response = client.createUser(user);
-
-        System.out.println("Create user response status: " + response.statusCode());
-        System.out.println("Create user response body: " + response.getBody().asString());
+        Response response = client.createUser(user);
 
         response.then()
-                .statusCode(200)
+                .statusCode(SC_OK)
                 .body("success", equalTo(true))
                 .body("accessToken", notNullValue())
                 .body("refreshToken", notNullValue())
                 .body("user.email", equalTo(user.getEmail()))
                 .body("user.name", equalTo(user.getName()));
 
-        String token = response.jsonPath().getString("accessToken");
-        if (token != null) {
-            createdUserTokens.add(token);
-        }
+        saveTokenForCleanup(response.jsonPath().getString("accessToken"));
+    }
+
+    @Test
+    @Story("Создание уже зарегистрированного пользователя")
+    @Description("Проверка ошибки при повторной регистрации пользователя с тем же email")
+    public void createDuplicateUserTest() {
+        User user = createUniqueUser();
+        registerUser(user);
+
+        client.createUser(user)
+                .then()
+                .statusCode(SC_FORBIDDEN)
+                .body("success", equalTo(false))
+                .body("message", equalTo("User already exists"));
     }
 
     @Test
@@ -45,10 +55,9 @@ public class UserCreateTest extends BaseTest {
                 .password("Password123!")
                 .build();
 
-        var response = client.createUser(user);
-
-        response.then()
-                .statusCode(403)
+        client.createUser(user)
+                .then()
+                .statusCode(SC_FORBIDDEN)
                 .body("success", equalTo(false))
                 .body("message", equalTo("Email, password and name are required fields"));
     }
@@ -62,10 +71,9 @@ public class UserCreateTest extends BaseTest {
                 .name("TestUser")
                 .build();
 
-        var response = client.createUser(user);
-
-        response.then()
-                .statusCode(403)
+        client.createUser(user)
+                .then()
+                .statusCode(SC_FORBIDDEN)
                 .body("success", equalTo(false))
                 .body("message", equalTo("Email, password and name are required fields"));
     }
@@ -79,11 +87,17 @@ public class UserCreateTest extends BaseTest {
                 .name("TestUser")
                 .build();
 
-        var response = client.createUser(user);
-
-        response.then()
-                .statusCode(403)
+        client.createUser(user)
+                .then()
+                .statusCode(SC_FORBIDDEN)
                 .body("success", equalTo(false))
                 .body("message", equalTo("Email, password and name are required fields"));
+    }
+
+    @Step("Регистрация пользователя и сохранение токена")
+    private void registerUser(User user) {
+        Response response = client.createUser(user);
+        response.then().statusCode(SC_OK);
+        saveTokenForCleanup(response.jsonPath().getString("accessToken"));
     }
 }
